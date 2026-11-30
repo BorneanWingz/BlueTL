@@ -79,7 +79,7 @@ CERT_NOTE='The provider certificate is valid for {days} more day(s).'
 # //remarks: MAX_SKIPPED_VERSIONS releases behind may keep running (the user can hold the update), but a build
 # //remarks: that is further behind is obsolete and refuses to start. The user is never nagged twice in one
 # //remarks: launch, and a failed or offline check must never block the app - it simply skips the reminder.
-APP_VERSION='0.1.7'
+APP_VERSION='0.1.8'
 RELEASES_URL='https://api.github.com/repos/BorneanWingz/BlueTL/releases?per_page=30'
 RELEASE_PAGE_URL='https://github.com/BorneanWingz/BlueTL/releases/tag/{tag}'
 MAX_SKIPPED_VERSIONS=2
@@ -714,7 +714,7 @@ def translation_worker(todo,client,target,candidates,events,cancel):
  except Exception as e:
   events.put(('error',str(e)))
 
-NAV_WIDTH = 240
+NAV_WIDTH = 152
 NAV_COLLAPSED_WIDTH = 64
 
 class Window(QMainWindow):
@@ -947,8 +947,17 @@ class Window(QMainWindow):
 
   self.job_card=QFrame(); self.job_card.setObjectName('jobCard')
   job=QVBoxLayout(self.job_card); job.setContentsMargins(14,10,14,10); job.setSpacing(8)
-  job_title=QLabel('Translation Settings'); job_title.setObjectName('cardTitle'); job.addWidget(job_title)
-  first_title=QLabel('Translator 1'); first_title.setObjectName('cardTitle'); job.addWidget(first_title)
+  heading=QHBoxLayout()
+  job_title=QLabel('Chapter workflow'); job_title.setObjectName('cardTitle'); heading.addWidget(job_title,1)
+  self.details_button=QToolButton(); self.details_button.setText('Translator details'); self.details_button.setCheckable(True)
+  self.details_button.setArrowType(Qt.RightArrow); self.details_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+  heading.addWidget(self.details_button)
+  self.provider_settings_button=QPushButton('Provider settings'); self.provider_settings_button.clicked.connect(self.open_control_panel)
+  heading.addWidget(self.provider_settings_button); job.addLayout(heading)
+  self.translator_details=QWidget(); details=QVBoxLayout(self.translator_details); details.setContentsMargins(0,0,0,0)
+  self.translator_details.hide(); self.details_button.toggled.connect(self.translator_details.setVisible)
+  self.details_button.toggled.connect(lambda expanded: self.details_button.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow))
+  first_title=QLabel('Translator 1'); first_title.setObjectName('fieldLabel'); details.addWidget(first_title)
   self.job_refresh_button=QPushButton('Refresh models')
   self.job_refresh_button.setToolTip(self.refresh_button.toolTip())
   self.job_refresh_button.setEnabled(False)
@@ -959,17 +968,17 @@ class Window(QMainWindow):
   self.job_refresh_button2.clicked.connect(lambda: self.refresh_models(manual=True, second=True))
   self.test_api_button=QPushButton('Test API'); self.test_api_button.clicked.connect(self.test_api)
   first_row=QHBoxLayout(); first_row.addWidget(self.connection_summary,1); first_row.addWidget(self.job_refresh_button)
-  first_row.addStretch(); first_row.addWidget(self.test_api_button); first_row.addWidget(self.api_status); job.addLayout(first_row)
-  second_title=QLabel('Translator 2'); second_title.setObjectName('cardTitle'); job.addWidget(second_title)
+  first_row.addWidget(self.test_api_button); first_row.addWidget(self.api_status); details.addLayout(first_row)
+  second_title=QLabel('Translator 2 (optional)'); second_title.setObjectName('fieldLabel'); details.addWidget(second_title)
   self.connection_summary2=QFrame(); self.connection_summary2.setObjectName('connectionSummary')
   summary2=QHBoxLayout(self.connection_summary2); summary2.setContentsMargins(10,6,8,6)
   self.connection_summary_text2=QLabel('Translator 2 disabled'); self.connection_summary_text2.setTextFormat(Qt.PlainText)
   summary2.addWidget(self.connection_summary_text2,1)
   change2=QPushButton('Change'); change2.clicked.connect(self.open_control_panel); summary2.addWidget(change2)
   second_row=QHBoxLayout(); second_row.addWidget(self.connection_summary2,1); second_row.addWidget(self.job_refresh_button2)
-  second_row.addStretch(); job.addLayout(second_row)
+  self.connection_summary_text2.setWordWrap(True); details.addLayout(second_row)
 
-  self.ocr_button=QPushButton('Recognise OCR')
+  self.ocr_button=QPushButton('Run local OCR')
   self.ocr_button.setToolTip('Recognise every text region on the imported images with the local OCR model. This spends no API tokens.')
   self.ocr_button.clicked.connect(self.recognize)
   self.add_button=QPushButton('Add row')
@@ -995,18 +1004,25 @@ class Window(QMainWindow):
   self.stop_button.setToolTip('Stop the running OCR or translation batch. Finished rows are kept.')
   self.stop_button.clicked.connect(self.stop)
   self.stop_button.setEnabled(False)
-  action_row=QHBoxLayout(); action_row.setSpacing(10)
-  second_row.addWidget(import_button); second_row.addWidget(self.image_status)
-  action_row.addWidget(self.ocr_button); action_row.addWidget(self.add_button); action_row.addWidget(self.delete_button); action_row.addWidget(translate_button,1); action_row.addWidget(self.stop_button)
-  job.addLayout(action_row)
+  input_row=QHBoxLayout()
+  input_label=QLabel('1. Import pages'); input_label.setObjectName('fieldLabel')
+  input_row.addWidget(input_label); input_row.addWidget(import_button); input_row.addWidget(self.image_status)
+  input_row.addStretch(); input_row.addWidget(self.ocr_button); job.addLayout(input_row)
+
+  action_row=QHBoxLayout()
+  language_label=QLabel('2. Target language'); language_label.setObjectName('fieldLabel'); language_label.setBuddy(self.lang)
+  action_row.addWidget(language_label); action_row.addWidget(self.lang,1)
+  action_row.addWidget(translate_button); action_row.addWidget(self.stop_button); job.addLayout(action_row)
+  job.addWidget(self.translator_details)
+  self.workflow_hint=QLabel(); self.workflow_hint.setWordWrap(True); self.workflow_hint.setObjectName('fieldLabel')
+  job.addWidget(self.workflow_hint); v.addWidget(self.job_card)
 
   self.export_button=QPushButton('Export'); self.export_button.clicked.connect(self.export)
-  self.export_button.setToolTip('Export the translation table. Choose TXT, DOCX, or PDF in the dialog that opens.')
-  language_group=QVBoxLayout(); language_group.setSpacing(4)
-  language_label=QLabel('Target language'); language_label.setObjectName('fieldLabel')
-  language_group.addWidget(language_label); language_group.addWidget(self.lang)
-  utility_row=QHBoxLayout(); utility_row.addLayout(language_group,1); utility_row.addWidget(self.export_button)
-  job.addLayout(utility_row); v.addWidget(self.job_card)
+  self.export_button.setToolTip('Export the table as TXT, DOCX, or PDF. OCR-only rows can also be exported.')
+  review_row=QHBoxLayout()
+  review_label=QLabel('3. Review & export'); review_label.setObjectName('cardTitle')
+  review_row.addWidget(review_label,1); review_row.addWidget(self.add_button); review_row.addWidget(self.delete_button); review_row.addWidget(self.export_button)
+  v.addLayout(review_row)
 
   self.table=QTableWidget(0,6); self.table.setHorizontalHeaderLabels(['PAGE','PANEL','Recognised text','TRANSLATION','TRANSLATION 2','REVIEW'])
   self.table.setWordWrap(True); self.table.setAlternatingRowColors(True)
@@ -1019,13 +1035,14 @@ class Window(QMainWindow):
   self.table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeToContents)
   self.table.horizontalHeader().sectionResized.connect(lambda *_: self._fit_rows())
   self.model.currentTextChanged.connect(self.on_primary_model_changed)
+  self.table.currentCellChanged.connect(lambda *_: self.update_row_actions())
   v.addWidget(self.table,1)
   self.progress=QProgressBar(); self.progress.setRange(0,1); self.progress.setValue(0)
   self.progress.setTextVisible(True); self.progress.setFormat('%v/%m'); self.progress.setMaximumHeight(18)
   self.progress.setVisible(False); v.addWidget(self.progress)
   footer=QHBoxLayout()
-  self.status=QLabel('Import images, then click Recognise OCR to load the text lines.')
-  self.status.setTextFormat(Qt.PlainText); footer.addWidget(self.status,1)
+  self.status=QLabel('No chapter loaded.')
+  self.status.setTextFormat(Qt.PlainText); self.status.setWordWrap(True); footer.addWidget(self.status,1)
   self.ready_label=QLabel('Ready  ●'); self.ready_label.setObjectName('readyStatus'); footer.addWidget(self.ready_label)
   v.addLayout(footer)
 
@@ -1084,6 +1101,7 @@ class Window(QMainWindow):
    QPushButton#connectAction:hover { background: #16834a; }
    QPushButton#primaryAction { color: #ffffff; background: #2563eb; border: 0; font-size: 9pt; font-weight: 600; }
    QPushButton#primaryAction:hover { background: #1d4ed8; }
+   QPushButton#primaryAction:disabled, QPushButton#connectAction:disabled { color: #98a2b3; background: #f4f5f7; }
    QPushButton#stopAction { color: #ffffff; background: #c62828; border: 0; font-weight: 600; min-width: 88px; }
    QPushButton#stopAction:hover { background: #a51f1f; }
    QPushButton#stopAction:disabled { color: #98a2b3; background: #f4f5f7; }
@@ -1885,26 +1903,37 @@ class Window(QMainWindow):
   border='#b7dfc1' if ok else ('#f2b8b5' if ok is False else '#d0d5dd')
   self.image_status.setText(text); self.image_status.setStyleSheet(f'color:{colour};background:{background};border:1px solid {border};border-radius:15px;font-weight:600;padding:5px 8px;min-height:30px;')
   self.image_status.setToolTip(detail)
+ def update_row_actions(self):
+  selected=0<=self.table.currentRow()<len(self.rows)
+  self.add_button.setEnabled(not self.busy and self.recognized and (selected or not self.rows))
+  self.delete_button.setEnabled(not self.busy and selected)
+  self.export_button.setEnabled(not self.busy and bool(self.rows))
+
  def update_actions(self):
-  # //remarks: Single place that decides whether a manually typed row is possible. It stays disabled until
-  # //remarks: OCR has run for the current batch, because a new row takes its page and panel number from the
-  # //remarks: recognised rows around it, and it is enabled even when recognition found nothing so a batch
-  # //remarks: can still be completed by hand. Deleting only needs a row that exists.
-  self.add_button.setEnabled(self.recognized and not self.busy)
-  self.delete_button.setEnabled(bool(self.rows) and not self.busy)
+  self.update_row_actions()
   self.import_button.setEnabled(not self.busy)
-  self.ocr_button.setEnabled(not self.busy)
-  self.translate_button.setEnabled(not self.busy)
+  self.ocr_button.setEnabled(not self.busy and bool(self.paths))
+  self.translate_button.setEnabled(not self.busy and (bool(self.rows) or (bool(self.paths) and not self.recognized)))
   self.test_api_button.setEnabled(not self.busy)
-  self.export_button.setEnabled(not self.busy)
+  self.provider_settings_button.setEnabled(not self.busy)
   self.control_panel_page.setEnabled(not self.busy)
   self.provider2.setEnabled(not self.busy)
   self.model2.setEnabled(not self.busy and bool(self.api_verified2))
   self.lang.setEnabled(not self.busy)
-  # //remarks: Stop is only meaningful while a batch is in flight, so it follows the same single flag the batch
-  # //remarks: loops read. update_actions() is called from every path that changes that state.
-  if hasattr(self,'stop_button'): self.stop_button.setEnabled(self.busy)
-  if hasattr(self,'stop2_button'): self.stop2_button.setEnabled(self.busy)
+  self.stop_button.setEnabled(self.busy and not self.stop_requested)
+  state=('Stopping' if self.stop_requested else 'Working') if self.busy else 'Ready'
+  self.ready_label.setText(state+'  '+chr(0x25cf))
+  if self.busy:
+   hint='Finished rows are kept if you stop the batch.'
+  elif self.rows:
+   hint='Double-click a cell to edit it. Clear CHECK in the Review column after correcting a flagged row.'
+  elif self.recognized:
+   hint='No rows to review. Add a row manually or run local OCR again.'
+  elif self.paths:
+   hint='Translate all runs OCR first. Run local OCR on its own to review the text before sending it.'
+  else:
+   hint='Import manga images, an archive, or a folder to start.'
+  self.workflow_hint.setText(hint)
 
  def record_quota_limit(self,model,error):
   # //remarks: Remember each model whose free allowance ran out once, so the reminder at the end of the batch
@@ -2184,10 +2213,13 @@ class Window(QMainWindow):
   # //remarks: Flush cell edits into the model first. Without this, the refresh below rebuilds the table
   # //remarks: from stale rows and silently discards text the user just typed.
   self.sync()
+  if not self.rows:
+   self.rows.append(Row(1,1,'')); self.refresh()
+   self.table.setCurrentCell(0,2); self.table.editItem(self.table.item(0,2)); self.update_actions(); return
   # //remarks: Insert below the selected line so manual text keeps the surrounding page/panel order.
   selected=self.table.currentRow()
   if selected<0 or selected>=len(self.rows):
-   QMessageBox.information(self,'Select a line','Select a recognised line first, then click Add OCR row.')
+   QMessageBox.information(self,'Select a line','Select a recognised line first, then click Add row.')
    return
   source=self.rows[selected]
   row=Row(source.page,source.panel+1,'')

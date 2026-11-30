@@ -1,12 +1,26 @@
 # BlueTL — Build and Release Notes
 
-**Current version: v0.1.7**
+**Current version: v0.1.8**
 
 This document lists the changelog of BlueTL and what is inside a released build.
 
 ---
 
 ## 1. Release history
+
+### Version v0.1.8
+
+- Reorganized the Translate page into three numbered steps: import pages, choose the
+  target language, and review/export.
+- Renamed "Recognise OCR" to "Run local OCR" to make it clear that translation works
+  without it; Translate all still runs OCR automatically when needed.
+- Made translator details collapsible so the review table gets more space; provider
+  settings remain one click away.
+- A batch with no recognised text can now be completed by adding a manual row.
+- Buttons enable only for actions that are currently possible, and a workflow hint
+  under the action row explains the next step for the current batch state.
+- Row actions follow table selection: Delete row requires a selected row, and Export
+  is enabled as soon as the table has rows.
 
 ### Version v0.1.7
 

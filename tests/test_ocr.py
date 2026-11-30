@@ -25,6 +25,58 @@ def window(monkeypatch, tmp_path):
     application.processEvents()
 
 
+def test_chapter_workflow_controls_follow_batch_and_selection(window):
+    assert not window.ocr_button.isEnabled()
+    assert not window.translate_button.isEnabled()
+    assert not window.export_button.isEnabled()
+    assert 'Import' in window.workflow_hint.text()
+
+    window.paths = ['page.png']
+    window.update_actions()
+    assert window.ocr_button.isEnabled()
+    assert window.translate_button.isEnabled()
+
+    window.set_running(True)
+    assert not window.import_button.isEnabled()
+    assert window.stop_button.isEnabled()
+    window.stop()
+    assert not window.stop_button.isEnabled()
+    assert 'Stopping' in window.ready_label.text()
+    window.set_running(False)
+
+    window.recognized = True
+    window.update_actions()
+    assert not window.translate_button.isEnabled()
+    assert window.add_button.isEnabled()
+    window.add_button.click()
+    assert [(row.page, row.panel) for row in window.rows] == [(1, 1)]
+    assert window.export_button.isEnabled()
+    assert window.delete_button.isEnabled()
+    window.table.setCurrentCell(-1, -1)
+    assert not window.delete_button.isEnabled()
+    assert not window.add_button.isEnabled()
+
+
+def test_translator_details_and_settings_keep_navigation_in_sync(window):
+    window.resize(window.minimumSize())
+    QApplication.processEvents()
+    assert window.translator_details.isHidden()
+    window.details_button.click()
+    QApplication.processEvents()
+    assert window.translator_details.isVisible()
+    assert window.width() == window.minimumWidth()
+    assert window.height() == window.minimumHeight()
+    window.provider_settings_button.click()
+    assert window.stack.currentWidget() is window.control_panel_page
+    assert window.nav_buttons['Control Panel'].isChecked()
+    window.back_to_translate_button.click()
+    assert window.stack.currentWidget() is window.translate_page
+    assert window.nav_buttons['Translate'].isChecked()
+    window.details_button.click()
+    assert window.translator_details.isHidden()
+
+
+
 class FakeProcess:
     def __init__(self, target, args):
         self.args = args
