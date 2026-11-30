@@ -61,10 +61,6 @@ def language_key(value):
 # //remarks: URL field starts empty and the model dropdown only ever holds what that provider's own
 # //remarks: GET /models endpoint returned (plus whatever ID the user typed). Everything the user enters is
 # //remarks: remembered in the settings file, so their provider, key, and model survive a restart.
-# //remarks: FREE_MODELS is intentionally empty: "free" is decided at run time by the Free models only tick
-# //remarks: box, which searches the fetched list for the text "free" instead of trusting a built-in name list.
-FREE_MODELS=[]
-MODELS=[]
 
 # //remarks: Search token behind the "Free models only" tick box. A model ID is treated as free when it
 # //remarks: contains this text, case-insensitively (vendor/freemodel-x, gpt-4o-mini:free, ...).
@@ -75,8 +71,6 @@ PLACEHOLDER_PROVIDER='Select a saved provider...'
 NO_SECOND_MODEL='---'
 PROVIDER_VERIFIED=chr(0x2714)+' '
 PROVIDER_UNVERIFIED=chr(0x2014)+' '
-# //remarks: One wording for the certificate note, so the status tooltip and the fetch message cannot drift apart.
-CERT_NOTE='The provider certificate is valid for {days} more day(s).'
 # //remarks: One wording for the certificate note, so the status tooltip and the fetch message cannot drift apart.
 CERT_NOTE='The provider certificate is valid for {days} more day(s).'
 # //remarks: Update gate. The About label and the startup version check both read APP_VERSION, so a release
@@ -475,25 +469,6 @@ def _text_mask(img):
 # //remarks: Cached detector instance. Loading the weights takes about a second and they are ~76 MB, so the
 # //remarks: detector is built on first use and reused for every page of the batch.
 _DETECTOR=None
-def release_ocr_models():
-  # //remarks: OCR is a batch operation, but the detector and Manga OCR stay resident for the whole session
-  # //remarks: unless they are dropped: torch alone costs ~200 MB and the loaded detector another ~300 MB, so
-  # //remarks: a user who recognises one chapter then just reads the table keeps paying for models they are no
-  # //remarks: longer using. Called when a batch ends, so the next batch pays the ~1 s reload instead of the app
-  # //remarks: holding half a gigabyte while idle.
-  global _DETECTOR
-  _DETECTOR=None
-  # //remarks: torch caches its allocations and keeps worker threads alive, so dropping the Python reference
-  # //remarks: alone does not return the memory. empty_cache() frees the cached blocks on CUDA builds, and
-  # //remarks: gc.collect() drops the model graph on CPU builds where the reference is the only owner.
-  try:
-   import torch
-   if torch.cuda.is_available(): torch.cuda.empty_cache()
-  except Exception: pass
-  try:
-   import gc
-   gc.collect()
-  except Exception: pass
 def text_detector():
   # //remarks: Built lazily so importing app.py stays fast and a machine without the detector installed only
   # //remarks: fails when OCR is actually requested.
@@ -558,12 +533,6 @@ def _dedupe_boxes(boxes,inner=0.6):
    if not covered: kept.append(box)
   return kept
 
-def _text_crops(img):
-  # //remarks: Manga OCR's upstream documentation warns that it always attempts to recognise text and
-  # //remarks: can "dream up" plausible sentences on blank images. Never pass a whole page or page half
-  # //remarks: as a fallback: a missed detection must produce no OCR row, not invented dialogue.
-  return [(box,img.crop(box)) for box in detect_text_regions(img)]
-
 # //remarks: PSD support for OCR. Photoshop pages are layered documents, and the detector/OCR only understands a
 # //remarks: flat raster, so a .psd has to be flattened before it can be read. Pillow's own PSD plugin is not
 # //remarks: enough: it only targets very old Photoshop files and raises UnidentifiedImageError on a 16-bit
@@ -574,11 +543,14 @@ def _text_crops(img):
 PSD_SUFFIXES=('.psd',)
 # //remarks: One definition of what Import accepts, shared by the file dialog, the folder scan and the
 # //remarks: archive extraction, so the three paths can never drift apart and accept different files.
-IMAGE_SUFFIXES=('.jpg','.jpeg','.png','.webp','.psd')
+IMAGE_SUFFIXES=('.jpg','.jpeg','.png','.webp','.tif','.tiff','.psd')
 # //remarks: 7z is read with py7zr, ZIP with the standard library and RAR with rarfile. RAR still needs an
 # //remarks: external unrar/WinRAR binary, which rarfile reports clearly when it is missing.
 ARCHIVE_SUFFIXES=('.zip','.rar','.7z')
 IMPORT_SUFFIXES=IMAGE_SUFFIXES+ARCHIVE_SUFFIXES
+# //remarks: The file dialog filter is built from the same suffix lists as the folder scan and archive extraction,
+# //remarks: so a newly accepted extension cannot appear in one import path while the picker still hides it.
+IMPORT_FILTER='Manga files ('+' '.join(f'*{suffix}' for suffix in IMPORT_SUFFIXES)+');;All files (*)'
 def is_psd(path):
  # //remarks: Extension check only; the real content check is PSDImage.open, which raises on anything else.
  return Path(path).suffix.lower() in PSD_SUFFIXES
@@ -765,6 +737,9 @@ class Window(QMainWindow):
    self.quota_limits_seen=[]
    # //remarks: Remember the last folder used by the import dialog across application restarts.
    self.last_dir=''
+   # //remarks: Remember the export destination separately from the import folder, so exporting a batch to a
+   # //remarks: project directory does not move the next import picker there (and vice versa).
+   self.last_export_dir=''
    # //remarks: Folder holding the crop of every recognised region, so a flagged line can be compared with
    # //remarks: the region it came from, and later exported as review material.
    self.review_dir=''
@@ -1218,6 +1193,9 @@ class Window(QMainWindow):
    # //remarks: after a network drive was disconnected or a removable drive was briefly unavailable.
    saved=str(d.get('last_dir','')).strip()
    self.last_dir=saved
+   # //remarks: The export destination has its own remembered value. An older settings file simply has no
+   # //remarks: last_export_dir key, in which case the export dialog falls back to the import folder.
+   self.last_export_dir=str(d.get('last_export_dir','')).strip()
    # //remarks: A damaged config must never stop the app from starting. UnicodeDecodeError is a ValueError (not
    # //remarks: an OSError), so it is named explicitly: an unreadable file - wrong encoding, half-written, or a
    # //remarks: corrupt entry - is treated like a missing one and the user simply re-enters their provider.
@@ -1314,7 +1292,7 @@ class Window(QMainWindow):
   else:
    old=self.profiles.get(profile_key(url)) if isinstance(self.profiles,dict) else None
    cipher=old.get('api_key','') if old and isinstance(old.get('api_key'),str) else ''
-  data={'url':url,'model':self.model.currentText().strip(),'language':self.lang.currentData(),'default_language':self.default_lang.currentData(),'default_export_format':self.default_export_format.currentData(),'api_key':cipher,'free_only':self.free_only.isChecked(),'last_dir':self.last_dir,'models':self.model_cache[:500],'providers':dict(self.profiles) if isinstance(self.profiles,dict) else {},'second_provider':self.second_provider_key,'second_model':self.second_model_value(),'free_only2':self.free_only2.isChecked()}
+  data={'url':url,'model':self.model.currentText().strip(),'language':self.lang.currentData(),'default_language':self.default_lang.currentData(),'default_export_format':self.default_export_format.currentData(),'api_key':cipher,'free_only':self.free_only.isChecked(),'last_dir':self.last_dir,'last_export_dir':self.last_export_dir,'models':self.model_cache[:500],'providers':dict(self.profiles) if isinstance(self.profiles,dict) else {},'second_provider':self.second_provider_key,'second_model':self.second_model_value(),'free_only2':self.free_only2.isChecked()}
   # //remarks: The active provider also lives in the provider map, so switching away and back restores its own key,
   # //remarks: model list, and verified state instead of the last one written. A provider is only recorded as verified
   # //remarks: while it is still the confirmed connection and the key that was proved is the key on screen.
@@ -1831,7 +1809,7 @@ class Window(QMainWindow):
      ok,detail,probe=True,'',self.probe_model()
     if ok:
      if self.model_check: self.api_verified=profile_key(url); self.last_model=probe; self.set_api_status(True,detail)
-     message=f'{len(self.model_cache)} model(s) fetched from {source}.'+(f' {detail}.{expiry}' if self.model_check else expiry)
+     message=f'{len(self.model_cache)} model(s) fetched from {source}.'+(f' {detail}.' if self.model_check else expiry)
      if manual: QMessageBox.information(self,'Provider connected' if self.model_check else 'Model list updated',message)
      self.status.setText(message)
     else:
@@ -1979,6 +1957,19 @@ class Window(QMainWindow):
    path=parent
   return ''
 
+ def export_dir(self):
+  # //remarks: The remembered export folder uses the same ancestor fallback as dialog_dir(): if the exact folder
+  # //remarks: is gone (renamed, unplugged drive), the closest existing parent is used instead of forgetting the
+  # //remarks: destination. On the first export it falls back to the last import folder, which is usually the
+  # //remarks: project the pages came from, and only then to the dialog's default location.
+  path=Path(self.last_export_dir) if self.last_export_dir else None
+  while path is not None:
+   if path.is_dir(): return str(path)
+   parent=path.parent
+   if parent==path: break
+   path=parent
+  return self.dialog_dir()
+
  def scan_folder(self,folder):
   # //remarks: Recursively collect every importable file from a chosen folder. The result goes through the
   # //remarks: same expand_inputs() path as a hand-picked selection, so name ordering, archive extraction and
@@ -2005,7 +1996,7 @@ class Window(QMainWindow):
  def import_files(self):
   # //remarks: Several files may be selected in one go; they are ordered by name afterwards, so the selection
   # //remarks: order does not matter. The remembered folder is the dialog's starting directory.
-  selected,_=QFileDialog.getOpenFileNames(self,'Select manga images or archives',self.dialog_dir(),'Manga files (*.jpg *.jpeg *.png *.webp *.psd *.zip *.rar *.7z);;All files (*)')
+  selected,_=QFileDialog.getOpenFileNames(self,'Select manga images or archives',self.dialog_dir(),IMPORT_FILTER)
   if not selected: return
   # //remarks: Remember the folder of the last imported file, not the first one. A selection can span several
   # //remarks: folders (for example a chapter and its archive in another directory) and the last file is the
@@ -2024,7 +2015,7 @@ class Window(QMainWindow):
 
   selected=self.scan_folder(folder)
   if not selected:
-   QMessageBox.information(self,'Nothing to import',f'No JPG, JPEG, PNG, WebP, PSD, ZIP, RAR, or 7Z files were found in:\n{folder}')
+   QMessageBox.information(self,'Nothing to import',f'No JPG, JPEG, PNG, WebP, TIFF, PSD, ZIP, RAR, or 7Z files were found in:\n{folder}')
    return
   self.load_images(selected,folder)
  def apply_default_language(self):
@@ -2080,7 +2071,7 @@ class Window(QMainWindow):
    self.status.setText(f'Imported {len(self.paths)} image(s) in file-name order ({span}). Click Translate all to OCR and translate.{note}')
   else:
    self.set_image_status(False,'No supported images were found in the selected files or archives.')
-   self.status.setText(f'Import produced no usable images. Choose JPG, JPEG, PNG, WebP, PSD, ZIP, RAR, or 7Z files, or a folder containing them.{note}')
+   self.status.setText(f'Import produced no usable images. Choose JPG, JPEG, PNG, WebP, TIFF, PSD, ZIP, RAR, or 7Z files, or a folder containing them.{note}')
  def expand_inputs(self,items):
   # //remarks: Order is taken from the file names, not from the order the file dialog happened to
   # //remarks: return the selection, so the same set of images always becomes page 1..N in name order.
@@ -2421,7 +2412,7 @@ class Window(QMainWindow):
      self.api_verified=profile_key(url)
      self.save()
      self.apply_connection_state()
-     QMessageBox.information(self,'API connection',f'Connection succeeded.\nModel: {model}\nResponse: {reply}')
+     QMessageBox.information(self,'API connection','Connection succeeded.')
      return
     except Exception as e:
      # //remarks: A stop request must pass straight through the probe loop, otherwise it would be recorded as the
@@ -2597,11 +2588,21 @@ class Window(QMainWindow):
   # //remarks: the full filter list are passed together, so the user still picks the format for this export and Qt
   # //remarks: keeps the name in step with whichever filter they end on.
   default_fmt,default_name,default_filter=self.export_defaults()
-  p,chosen=QFileDialog.getSaveFileName(self,'Export translation',default_name,EXPORT_FILTER_LIST,default_filter)
+  # //remarks: Start in the last export folder (or the import folder on the first export), so exporting several
+  # //remarks: chapters to the same project directory does not require navigating back there every time.
+  folder=self.export_dir()
+  start=str(Path(folder)/default_name) if folder else default_name
+  p,chosen=QFileDialog.getSaveFileName(self,'Export translation',start,EXPORT_FILTER_LIST,default_filter)
   if not p: return
   # //remarks: Trust the selected filter, then fall back to the extension the user typed. A name typed with a
   # //remarks: different extension is corrected so the writer always matches the file on disk.
   target=Path(p)
+  # //remarks: Remember the destination as soon as it is chosen, even if the write then fails, so a retry after a
+  # //remarks: permission or disk-space error opens in the same folder.
+  self.last_export_dir=str(target.parent)
+  note=''
+  try: self.save()
+  except Exception as e: note=f' (Export folder not saved: {e})'
   if '(*.docx)' in chosen: fmt='docx'
   elif '(*.txt)' in chosen: fmt='txt'
   elif '(*.pdf)' in chosen: fmt='pdf'
@@ -2613,7 +2614,7 @@ class Window(QMainWindow):
    else: self.write_pdf(target)
   except Exception as e:
    QMessageBox.critical(self,'Export failed',f'{type(e).__name__}: {e}'); return
-  self.status.setText(f'Exported {len(self.rows)} row(s) to {target.name}.')
+  self.status.setText(f'Exported {len(self.rows)} row(s) to {target.name}.{note}')
  def write_txt(self,target):
   include_second=bool(self.second_model_value())
   headers=['Page','Panel','Recognised text','Translation']+(['Translation 2'] if include_second else [])

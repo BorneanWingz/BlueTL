@@ -18,6 +18,10 @@ This document lists the changelog of BlueTL and what is inside a released build.
 - Batch translation requests run in a background thread. Stop takes effect after the current model load, OCR step, or API request.
 - The OCR process exits after the batch so its model and native-library memory can be reclaimed.
 - Import and batch-changing actions are disabled while work is running.
+- Import accepts TIF/TIFF (`.tif`, `.tiff`) pages in addition to JPG, JPEG, PNG, WebP, and PSD,
+  directly or inside ZIP, RAR, and 7Z archives. Pillow's bundled TIFF plugin decodes them.
+- Export remembers its last destination folder across restarts, separate from the import
+  folder, and reopens there for the next export.
 - Fixed the comparison-provider reset and included Windows executable version metadata.
 
 ### Version v0.1.6

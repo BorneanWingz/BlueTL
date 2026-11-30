@@ -421,6 +421,43 @@ def test_stop_first_translator_does_not_start_second(window, monkeypatch):
         release.set()
 
 
+def test_tiff_pages_are_importable(window, tmp_path):
+    from PIL import Image
+
+    second = tmp_path / "page-2.tif"
+    tenth = tmp_path / "page-10.tiff"
+    Image.new("RGB", (8, 8), "white").save(second, "TIFF")
+    Image.new("RGB", (8, 8), "white").save(tenth, "TIFF")
+
+    assert ".tif" in app.IMAGE_SUFFIXES
+    assert ".tiff" in app.IMAGE_SUFFIXES
+    assert "*.tif" in app.IMPORT_FILTER
+    assert "*.tiff" in app.IMPORT_FILTER
+
+    assert window.expand_inputs([str(tenth), str(second)]) == [str(second), str(tenth)]
+    assert window.scan_folder(str(tmp_path)) == [str(second), str(tenth)]
+    with app.open_page_image(str(second)) as image:
+        assert image.format == "TIFF"
+        assert image.size == (8, 8)
+
+
+def test_tiff_pages_are_extracted_from_archives(window, tmp_path):
+    import zipfile
+    from PIL import Image
+
+    page = tmp_path / "page.tiff"
+    Image.new("RGB", (8, 8), "white").save(page, "TIFF")
+    archive = tmp_path / "pages.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.write(page, page.name)
+
+    extracted = window.expand_inputs([str(archive)])
+    assert len(extracted) == 1
+    assert extracted[0].endswith("page.tiff")
+    with app.open_page_image(extracted[0]) as image:
+        assert image.format == "TIFF"
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_pdf_export_has_correct_columns(window, tmp_path, monkeypatch, enabled):
     from PIL import ImageDraw
@@ -440,6 +477,59 @@ def test_pdf_export_has_correct_columns(window, tmp_path, monkeypatch, enabled):
     assert (tmp_path / "output.pdf").read_bytes().startswith(b"%PDF")
     assert ("TRANSLATION 2" in labels) == enabled
     assert ("comparison" in labels) == enabled
+
+
+def test_export_remembers_last_destination(window, tmp_path, monkeypatch):
+    import json
+
+    import_dir = tmp_path / "imported"
+    import_dir.mkdir()
+    export_dir = tmp_path / "exports"
+    export_dir.mkdir()
+    window.last_dir = str(import_dir)
+    window.last_export_dir = ""
+    window.rows = [app.Row(1, 1, "source", tr="target")]
+    window.refresh()
+
+    starts = []
+
+    def choose(parent, title, start, filters, selected):
+        starts.append(start)
+        return str(export_dir / "chapter.txt"), "Plain text (*.txt)"
+
+    monkeypatch.setattr(app.QFileDialog, "getSaveFileName", choose)
+
+    window.export()
+    assert app.Path(starts[0]) == import_dir / "translation.pdf"
+    assert window.last_export_dir == str(export_dir)
+    assert (export_dir / "chapter.txt").read_text(encoding="utf-8").splitlines()[-1] == "1\t1\tsource\ttarget"
+
+    window.export()
+    assert app.Path(starts[1]) == export_dir / "translation.pdf"
+    assert window.last_export_dir == str(export_dir)
+    saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
+    assert saved["last_export_dir"] == str(export_dir)
+
+    other = app.Window()
+    try:
+        assert other.last_export_dir == str(export_dir)
+    finally:
+        other.close()
+
+
+def test_export_dir_falls_back_to_closest_existing_folder(window, tmp_path):
+    window.last_dir = ""
+    window.last_export_dir = ""
+    assert window.export_dir() == ""
+
+    window.last_export_dir = str(tmp_path / "missing" / "deeper")
+    assert window.export_dir() == str(tmp_path)
+
+    import_dir = tmp_path / "imported"
+    import_dir.mkdir()
+    window.last_dir = str(import_dir)
+    window.last_export_dir = ""
+    assert window.export_dir() == str(import_dir)
 
 
 @pytest.mark.skipif(os.getenv("BLUETL_REAL_OCR") != "1", reason="requires local OCR models")

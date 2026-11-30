@@ -81,7 +81,7 @@ remaining models reported by the provider.
 
 ### Import and OCR
 
-BlueTL accepts JPG, JPEG, PNG, WebP, and PSD images, plus ZIP, RAR, and 7Z archives
+BlueTL accepts JPG, JPEG, PNG, WebP, TIFF, and PSD images, plus ZIP, RAR, and 7Z archives
 containing them. **Import** opens a picker with two choices: **Select files...** accepts
 several files at once, and **Select a folder...** imports one folder without sub-folders.
 Files are ordered naturally by name, so `chapter-2.jpg` precedes
@@ -121,7 +121,9 @@ and system. API tests still run synchronously.
 One **Export** button opens a save dialog whose file-type picker chooses the format:
 **PDF**, **Word (DOCX)**, or **plain text (TXT)**. The chosen filter decides the writer, so
 the file name and the format always agree. PDF output paginates the table onto A4 pages at
-150 DPI and wraps long lines inside their column. Clearing a Translation cell makes that row
+150 DPI and wraps long lines inside their column. The dialog opens in the folder used for
+the last export (falling back to the last import folder on the first export), and that
+destination is remembered across restarts. Clearing a Translation cell makes that row
 eligible for translation again.
 TXT, DOCX, and PDF exports include the second translation column only when Translator 2
 has a selected model.
